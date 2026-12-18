@@ -172,11 +172,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # The packaged app on its own trimmed runtime: FFmpeg, GraalJS and SQLite must load there too.
       - name: Packaged app self-check
-        if: runner.os != 'Windows'
         shell: bash
         run: |
           app=desktop/build/compose/binaries/main/app
-          if [ -d "$app/NepTune Classic.app" ]; then "$app/NepTune Classic.app/Contents/MacOS/NepTune Classic" --self-check
+          if [ "$RUNNER_OS" = "Windows" ]; then "$app/NepTune Classic/NepTune Classic.exe" --self-check
+          elif [ -d "$app/NepTune Classic.app" ]; then "$app/NepTune Classic.app/Contents/MacOS/NepTune Classic" --self-check
           # On Linux inside a session bus, so MPRIS connects for real.
           elif command -v dbus-run-session > /dev/null; then dbus-run-session -- "$app/NepTune Classic/bin/NepTune Classic" --self-check
           else "$app/NepTune Classic/bin/NepTune Classic" --self-check; fi

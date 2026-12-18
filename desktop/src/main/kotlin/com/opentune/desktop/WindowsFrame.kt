@@ -4,6 +4,8 @@ import com.sun.jna.Callback
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.platform.win32.Advapi32Util
+import com.sun.jna.platform.win32.WinReg
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,8 +32,22 @@ import org.json.JSONObject
 internal object WindowsFrame {
     val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
 
-    /** Windows 11, where DWM has materials to put behind a window. */
-    val isWindows11 = isWindows && System.getProperty("os.name").orEmpty().contains("11")
+    /** Windows build number from the registry, or null when unavailable. */
+    private val windowsBuildNumber: Int? by lazy {
+        if (!isWindows) null
+        else runCatching {
+            Advapi32Util.registryGetStringValue(
+                WinReg.HKEY_LOCAL_MACHINE,
+                "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+                "CurrentBuildNumber",
+            ).trim().toIntOrNull()
+        }.getOrNull()
+    }
+
+    /** Windows 11 (build 22000+), where DWM has materials to put behind a window. */
+    val isWindows11: Boolean by lazy {
+        isWindows && ((windowsBuildNumber?.let { it >= 22000 }) ?: System.getProperty("os.name").orEmpty().contains("11"))
+    }
 
     /** The material behind the window: DWM's own value for each, or 1 for none. */
     enum class Material(val label: String, val dwm: Int) { OFF("Off", 1), MICA("Mica", 2), ACRYLIC("Acrylic", 3) }

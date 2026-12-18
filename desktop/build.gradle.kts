@@ -16,8 +16,6 @@ plugins {
  * included, is its own. Of the phone's lossless code it takes only the
  * add-on protocol; JioSaavn, the add-on catalog and FLAC playback are its own.
  */
-// core makes the NewPipe jar used below.
-evaluationDependsOn(":core")
 
 val appBuild = rootProject.file("app/build.gradle.kts").readText()
 val appVersionName = Regex("""versionName = "([^"]+)"""").find(appBuild)!!.groupValues[1]
@@ -271,15 +269,24 @@ val nativePlatform = run {
 }
 
 /*
- * NewPipe as core strips it, less its JavaScript runner too: the desktop runs
- * YouTube's player code with its own, on GraalJS (src/shim/java).
+ * NewPipe stripped of its Utils and JavaScript runner: the desktop supplies
+ * its own patched Utils (from core's source tree) and runs YouTube's player
+ * code on GraalJS (src/shim/java). Kept self-contained here so :desktop does
+ * not depend on configuring :core (and the Android SDK/NDK).
  */
+val newPipeExtractorRaw: Configuration by configurations.creating {
+    isTransitive = false
+    isCanBeConsumed = false
+}
+dependencies {
+    newPipeExtractorRaw("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
+}
 val newPipeForDesktop = tasks.register<Jar>("newPipeForDesktop") {
     archiveFileName.set("NewPipeExtractor-desktop.jar")
     destinationDirectory.set(layout.buildDirectory.dir("stripped-libs"))
-    val stripped = rootProject.project(":core").tasks.named("stripNewPipeExtractorUtils")
-    dependsOn(stripped)
-    from(stripped.map { zipTree(it.outputs.files.singleFile) }) {
+    from(newPipeExtractorRaw.elements.map { jars -> jars.map { zipTree(it.asFile) } }) {
+        exclude("org/schabi/newpipe/extractor/utils/Utils.class")
+        exclude("org/schabi/newpipe/extractor/utils/Utils\$*.class")
         exclude("org/schabi/newpipe/extractor/utils/JavaScript.class")
     }
 }

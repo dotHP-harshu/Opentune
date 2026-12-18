@@ -17,7 +17,6 @@
 #include <winstring.h>
 #include <inspectable.h>
 #include <eventtoken.h>
-#include <systemmediatransportcontrolsinterop.h>
 #include <stdlib.h>
 
 #define OT_API __declspec(dllexport)
@@ -49,16 +48,22 @@ typedef HRESULT (STDMETHODCALLTYPE *PutObject)(void *, void *);
 typedef HRESULT (STDMETHODCALLTYPE *PutTime)(void *, INT64);
 typedef HRESULT (STDMETHODCALLTYPE *Call)(void *);
 typedef HRESULT (STDMETHODCALLTYPE *AddHandler)(void *, void *, EventRegistrationToken *);
+typedef HRESULT (STDMETHODCALLTYPE *RemoveHandler)(void *, EventRegistrationToken);
 typedef HRESULT (STDMETHODCALLTYPE *CreateFrom)(void *, void *, void **);
 typedef HRESULT (STDMETHODCALLTYPE *MakeUri)(void *, HSTRING, void **);
 typedef HRESULT (STDMETHODCALLTYPE *GetInt)(void *, INT32 *);
 typedef HRESULT (STDMETHODCALLTYPE *GetTime)(void *, INT64 *);
+typedef HRESULT (STDMETHODCALLTYPE *GetForWindowFn)(void *, HWND, REFIID, void **);
 
 static void release(void *p) { if (p) ((IUnknown *)p)->lpVtbl->Release((IUnknown *)p); }
 
 static ot_media_cb g_cb;
 static void *g_smtc;   /* ISystemMediaTransportControls */
 static void *g_smtc2;  /* ISystemMediaTransportControls2, when Windows has it */
+static EventRegistrationToken g_button_token;
+static int g_has_button_token;
+static EventRegistrationToken g_position_token;
+static int g_has_position_token;
 static CRITICAL_SECTION g_lock;
 static int g_lock_ready;
 
@@ -167,11 +172,11 @@ OT_API int otm_start(void *hwnd, ot_media_cb cb) {
     ready();
     if (g_smtc) return 0;
     g_cb = cb;
-    ISystemMediaTransportControlsInterop *interop = NULL;
-    HRESULT hr = factory(L"Windows.Media.SystemMediaTransportControls", &IID_SMTC_INTEROP, (void **)&interop);
-    if (FAILED(hr)) return (int)hr;
+    void *interop = NULL;
+    HRESULT hr = factory(L"Windows.Media.SystemMediaTransportControls", &IID_SMTC_INTEROP, &interop);
+    if (FAILED(hr) || !interop) return (int)hr;
     void *smtc = NULL;
-    hr = interop->lpVtbl->GetForWindow(interop, (HWND)hwnd, &IID_SMTC, &smtc);
+    hr = SLOT(interop, 6, GetForWindowFn)(interop, (HWND)hwnd, &IID_SMTC, &smtc);
     release(interop);
     if (FAILED(hr) || !smtc) return (int)hr;
     SLOT(smtc, 11, PutBool)(smtc, TRUE);   /* IsEnabled */
@@ -180,17 +185,30 @@ OT_API int otm_start(void *hwnd, ot_media_cb cb) {
     SLOT(smtc, 17, PutBool)(smtc, TRUE);   /* IsPauseEnabled */
     SLOT(smtc, 25, PutBool)(smtc, TRUE);   /* IsPreviousEnabled */
     SLOT(smtc, 27, PutBool)(smtc, TRUE);   /* IsNextEnabled */
-    EventRegistrationToken token;
+    EventRegistrationToken button_token = {0};
+    int has_button_token = 0;
     Handler *buttons = handler(&BUTTON_VTBL, &IID_BUTTON_HANDLER);
-    if (buttons) { SLOT(smtc, 32, AddHandler)(smtc, buttons, &token); buttons->lpVtbl->Release(buttons); }
+    if (buttons) {
+        if (SUCCEEDED(SLOT(smtc, 32, AddHandler)(smtc, buttons, &button_token))) has_button_token = 1;
+        buttons->lpVtbl->Release(buttons);
+    }
     void *smtc2 = NULL;
+    EventRegistrationToken position_token = {0};
+    int has_position_token = 0;
     if (SUCCEEDED(((IUnknown *)smtc)->lpVtbl->QueryInterface((IUnknown *)smtc, &IID_SMTC2, &smtc2)) && smtc2) {
         Handler *seeks = handler(&POSITION_VTBL, &IID_POSITION_HANDLER);
-        if (seeks) { SLOT(smtc2, 13, AddHandler)(smtc2, seeks, &token); seeks->lpVtbl->Release(seeks); }
+        if (seeks) {
+            if (SUCCEEDED(SLOT(smtc2, 13, AddHandler)(smtc2, seeks, &position_token))) has_position_token = 1;
+            seeks->lpVtbl->Release(seeks);
+        }
     }
     EnterCriticalSection(&g_lock);
     g_smtc = smtc;
     g_smtc2 = smtc2;
+    g_button_token = button_token;
+    g_has_button_token = has_button_token;
+    g_position_token = position_token;
+    g_has_position_token = has_position_token;
     LeaveCriticalSection(&g_lock);
     return 0;
 }
@@ -276,9 +294,18 @@ OT_API void otm_stop(void) {
     ready();
     EnterCriticalSection(&g_lock);
     void *smtc = g_smtc, *smtc2 = g_smtc2;
+    EventRegistrationToken button_token = g_button_token;
+    int has_button_token = g_has_button_token;
+    EventRegistrationToken position_token = g_position_token;
+    int has_position_token = g_has_position_token;
     g_smtc = NULL;
     g_smtc2 = NULL;
+    g_has_button_token = 0;
+    g_has_position_token = 0;
+    g_cb = NULL;
     LeaveCriticalSection(&g_lock);
+    if (smtc2 && has_position_token) SLOT(smtc2, 14, RemoveHandler)(smtc2, position_token);
+    if (smtc && has_button_token) SLOT(smtc, 33, RemoveHandler)(smtc, button_token);
     if (smtc) {
         SLOT(smtc, 7, PutInt)(smtc, 0);       /* Closed */
         SLOT(smtc, 11, PutBool)(smtc, FALSE); /* IsEnabled */

@@ -238,9 +238,9 @@ class PlayerFlowTest {
     @Test fun aStreamThatStallsMidSongCarriesOnFromItsOtherSource() {
         FfmpegEngine.stallUs = 1_000_000
         val device = CaptureDevice.install(paced = true)
-        val tone = song("stall-tone", 440.0, 6.0)
+        val tone = song("stall-tone", 440.0, 12.0)
         val bytes = java.io.File(files.getValue("stall-tone")).readBytes()
-        Stalling(bytes, bytes.size / 3).use { server ->
+        Stalling(bytes, bytes.size / 2).use { server ->
             val asked = java.util.concurrent.atomic.AtomicInteger()
             Player.sourceFor = { if (asked.getAndIncrement() == 0) server.url else files.getValue("stall-tone") }
             Player.playAll(listOf(tone), 0)

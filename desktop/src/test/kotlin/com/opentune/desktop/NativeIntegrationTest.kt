@@ -1,8 +1,11 @@
 package com.opentune.desktop
 
+import java.awt.GraphicsEnvironment
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import javax.swing.JFrame
+import javax.swing.SwingUtilities
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -114,6 +117,31 @@ class NativeIntegrationTest {
             assertEquals("(<'Paused'>,)", gdbus("--method", get, "org.mpris.MediaPlayer2.Player", "PlaybackStatus"))
         } finally {
             Mpris.stop()
+        }
+    }
+
+    @Test fun windowsSmtcStartsUpdatesAndStops() {
+        org.junit.Assume.assumeTrue(com.sun.jna.Platform.isWindows() && !GraphicsEnvironment.isHeadless())
+        lateinit var frame: JFrame
+        SwingUtilities.invokeAndWait {
+            frame = JFrame("SMTC Test").apply {
+                setBounds(100, 100, 300, 200)
+                isVisible = true
+            }
+            DesktopWindow.window = frame
+        }
+        try {
+            assertTrue(NativeMedia.start { _, _ -> })
+            NativeMedia.track(MediaControls.Track("dQw4w9WgXcQ", "Never Gonna Give You Up", "Rick Astley", "Whenever You Need Somebody", null))
+            NativeMedia.state(2, 15_000, 213_000)
+            NativeMedia.state(1, 16_000, 213_000)
+            NativeMedia.track(null)
+            NativeMedia.stop()
+        } finally {
+            SwingUtilities.invokeAndWait {
+                if (DesktopWindow.window === frame) DesktopWindow.window = null
+                frame.dispose()
+            }
         }
     }
 }
